@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import os
 from typing import Any
@@ -25,8 +26,155 @@ DEFAULT_API_URL = _resolve_default_api_url()
 
 st.set_page_config(
     page_title="Multi-Agent Document Q&A System",
-    page_icon="🤖",
+    page_icon="🌸",
     layout="wide",
+)
+
+# Clean, modern White & Pink styling aligned with .streamlit/config.toml
+st.markdown(
+    """
+    <style>
+    /* Main canvas & typography */
+    .stApp {
+        background-color: #FFFFFF;
+        color: #2B1B24;
+    }
+    h1, h2, h3 {
+        color: #2B1B24 !important;
+        letter-spacing: -0.01em;
+    }
+    h1 {
+        border-bottom: 2px solid #F8C8DC;
+        padding-bottom: 0.35rem;
+    }
+
+    /* Sidebar blush surface & hairline border */
+    section[data-testid="stSidebar"] {
+        background-color: #FFF0F5;
+        border-right: 1px solid #F8C8DC;
+    }
+    section[data-testid="stSidebar"] hr {
+        border-color: #F8C8DC;
+    }
+
+    /* Primary & secondary buttons */
+    .stButton > button[kind="primary"] {
+        background-color: #E75480;
+        color: #FFFFFF;
+        border: 1px solid #D63E6C;
+        border-radius: 10px;
+        font-weight: 600;
+        transition: all 0.15s ease;
+    }
+    .stButton > button[kind="primary"]:hover {
+        background-color: #D63E6C;
+        border-color: #C22F5C;
+        color: #FFFFFF;
+    }
+    .stButton > button[kind="secondary"] {
+        background-color: #FFFFFF;
+        color: #2B1B24;
+        border: 1px solid #F3B3CE;
+        border-radius: 10px;
+        transition: all 0.15s ease;
+    }
+    .stButton > button[kind="secondary"]:hover {
+        background-color: #FFF0F5;
+        border-color: #E75480;
+        color: #B82E59;
+    }
+
+    /* Tabs */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 0.5rem;
+        border-bottom: 1px solid #F8C8DC;
+    }
+    .stTabs [data-baseweb="tab"] {
+        background-color: #FFF7FA;
+        border: 1px solid #F8C8DC;
+        border-bottom: none;
+        border-radius: 10px 10px 0 0;
+        padding: 0.5rem 1rem;
+        color: #5C3A4D;
+        font-weight: 500;
+    }
+    .stTabs [aria-selected="true"] {
+        background-color: #FFE4EE !important;
+        color: #B82E59 !important;
+        border-color: #E75480 !important;
+        font-weight: 600 !important;
+    }
+
+    /* Metric cards & bordered containers */
+    div[data-testid="stMetric"] {
+        background-color: #FFF0F5;
+        border: 1px solid #F8C8DC;
+        border-radius: 12px;
+        padding: 0.75rem 1rem;
+    }
+    div[data-testid="stMetricLabel"] {
+        color: #6B465A !important;
+    }
+    div[data-testid="stMetricValue"] {
+        color: #B82E59 !important;
+    }
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        background-color: #FFF7FA;
+        border-color: #F8C8DC !important;
+        border-radius: 12px !important;
+    }
+
+    /* Expanders */
+    details[data-testid="stExpander"] {
+        background-color: #FFFFFF;
+        border: 1px solid #F8C8DC;
+        border-radius: 10px;
+    }
+    details[data-testid="stExpander"] summary {
+        color: #2B1B24;
+        font-weight: 500;
+    }
+
+    /* Final answer callout & rose-pink pills */
+    .answer-card {
+        background-color: #FFF5F8;
+        border-left: 4px solid #E75480;
+        border-top: 1px solid #F8C8DC;
+        border-right: 1px solid #F8C8DC;
+        border-bottom: 1px solid #F8C8DC;
+        border-radius: 10px;
+        padding: 1rem 1.2rem;
+        margin: 0.5rem 0 1rem 0;
+        color: #2B1B24;
+        font-size: 1.02rem;
+        line-height: 1.6;
+    }
+    .pink-badge {
+        display: inline-block;
+        padding: 0.25rem 0.7rem;
+        border-radius: 999px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        margin-bottom: 0.5rem;
+    }
+    .badge-approved {
+        background-color: #FFE4EE;
+        color: #9E1F47;
+        border: 1px solid #E75480;
+    }
+    .badge-not-found {
+        background-color: #FFF4E5;
+        color: #8A4B08;
+        border: 1px solid #F0B875;
+    }
+    .badge-blocked {
+        background-color: #FDE8EC;
+        color: #A61C3C;
+        border: 1px solid #D63E6C;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
 )
 
 
@@ -87,19 +235,32 @@ def render_query_response(data: dict[str, Any], key_prefix: str = "qa") -> None:
     guardrails = data.get("guardrails", [])
     trace = data.get("trace", [])
 
-    # 1. Final Answer banner
+    # 1. Final Answer banner & styled White & Pink card
     status_label = status.upper().replace("_", " ")
     if status == "approved":
-        st.success(f"**Status: {status_label}** — Verified by Reviewer & Guardrails")
+        st.markdown(
+            f'<span class="pink-badge badge-approved">✅ {status_label} — Verified by Reviewer & Guardrails</span>',
+            unsafe_allow_html=True,
+        )
     elif status == "not_found":
-        st.warning(f"**Status: {status_label}** — Grounded refusal (no hallucination)")
+        st.markdown(
+            f'<span class="pink-badge badge-not-found">🔍 {status_label} — Grounded refusal (no hallucination)</span>',
+            unsafe_allow_html=True,
+        )
     elif status == "blocked":
-        st.error(f"**Status: {status_label}** — Blocked by Untrusted Text Guardrail")
+        st.markdown(
+            f'<span class="pink-badge badge-blocked">🛡️ {status_label} — Blocked by Untrusted Text Guardrail</span>',
+            unsafe_allow_html=True,
+        )
     else:
-        st.warning(f"**Status: {status_label}** — Handled Failure")
+        st.markdown(
+            f'<span class="pink-badge badge-not-found">⚠️ {status_label} — Handled Failure</span>',
+            unsafe_allow_html=True,
+        )
 
     st.markdown("### Final Answer")
-    st.markdown(f"> {answer}")
+    safe_answer = html.escape(answer).replace("\n", "<br>")
+    st.markdown(f'<div class="answer-card">{safe_answer}</div>', unsafe_allow_html=True)
 
     # Execution metrics bar
     col_m1, col_m2, col_m3, col_m4 = st.columns(4)
@@ -163,7 +324,7 @@ def render_query_response(data: dict[str, Any], key_prefix: str = "qa") -> None:
 # ---------------------------------------------------------------------------
 # Sidebar: Backend Connection, API Override, Uploads, Scope & Limits
 # ---------------------------------------------------------------------------
-st.title("🤖 Multi-Agent Document Q&A System")
+st.title("🌸 Multi-Agent Document Q&A System")
 st.caption("Feedback Loop Pattern: `Researcher → Writer ↔ Reviewer` · Hybrid BM25 + TF-IDF · 3 Guardrails")
 
 with st.sidebar:
