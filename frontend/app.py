@@ -5,24 +5,98 @@ from __future__ import annotations
 import html
 import json
 import os
+import sys
+import threading
+import time
+from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import requests
 import streamlit as st
 
-def _resolve_default_api_url() -> str:
-    """Resolve FastAPI base URL from Streamlit secrets, env var, or localhost fallback."""
-    secret_url: str | None = None
+LOCAL_BACKEND_URL = "http://127.0.0.1:8000"
+
+
+def _read_secret(key: str) -> str | None:
+    """Safely read an optional string value from st.secrets."""
     try:
-        secret_url = st.secrets.get("API_BASE_URL")
+        val = st.secrets.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
     except Exception:
-        secret_url = None
-    url = secret_url or os.getenv("API_BASE_URL") or "http://127.0.0.1:8000"
-    return str(url).strip().rstrip("/")
+        pass
+    return None
 
 
-DEFAULT_API_URL = _resolve_default_api_url()
+def _get_configured_api_url() -> str | None:
+    """Return explicitly configured API_BASE_URL from st.secrets or env, or None if unset."""
+    url = _read_secret("API_BASE_URL") or (os.getenv("API_BASE_URL") or "").strip()
+    return url.rstrip("/") if url else None
+
+
+def _sync_secrets_to_env() -> None:
+    """Copy Streamlit Cloud secrets (e.g. GEMINI_API_KEY) into os.environ before backend startup."""
+    for key in ("GEMINI_API_KEY", "GEMINI_MODEL"):
+        val = _read_secret(key)
+        if val:
+            os.environ[key] = val
+
+
+def _is_backend_healthy(base_url: str, timeout: float = 1.5) -> bool:
+    """Return True if {base_url}/health responds with HTTP 200."""
+    try:
+        resp = requests.get(f"{base_url}/health", timeout=timeout)
+        return resp.status_code == 200
+    except Exception:
+        return False
+
+
+@st.cache_resource(show_spinner="Starting embedded FastAPI backend and indexing documents...")
+def _ensure_embedded_fastapi() -> bool:
+    """Start backend.api.main:app on 127.0.0.1:8000 in a daemon thread (once per process)."""
+    _sync_secrets_to_env()
+
+    if _is_backend_healthy(LOCAL_BACKEND_URL):
+        return True
+
+    project_root = str(Path(__file__).resolve().parent.parent)
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+
+    # Clear cached Settings so any GEMINI_API_KEY synced from st.secrets is loaded cleanly
+    from backend.config import get_settings
+
+    get_settings.cache_clear()
+
+    import uvicorn
+
+    config = uvicorn.Config(
+        app="backend.api.main:app",
+        host="127.0.0.1",
+        port=8000,
+        log_level="warning",
+    )
+    server = uvicorn.Server(config)
+    # Signal handlers can only be installed on the main thread; disable for daemon thread
+    server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
+
+    thread = threading.Thread(target=server.run, name="embedded-fastapi", daemon=True)
+    thread.start()
+
+    # Wait for FastAPI lifespan startup & initial document indexing to complete
+    deadline = time.monotonic() + 90.0
+    while time.monotonic() < deadline:
+        if _is_backend_healthy(LOCAL_BACKEND_URL, timeout=1.5):
+            return True
+        if not thread.is_alive():
+            break
+        time.sleep(0.5)
+    return _is_backend_healthy(LOCAL_BACKEND_URL, timeout=2.0)
+
+
+CONFIGURED_API_URL = _get_configured_api_url()
+DEFAULT_API_URL = CONFIGURED_API_URL or LOCAL_BACKEND_URL
 
 st.set_page_config(
     page_title="Multi-Agent Document Q&A System",
@@ -330,6 +404,15 @@ st.caption("Feedback Loop Pattern: `Researcher → Writer ↔ Reviewer` · Hybri
 with st.sidebar:
     st.header("⚙️ Configuration")
     api_url = st.text_input("FastAPI Backend URL", value=DEFAULT_API_URL).rstrip("/")
+
+    # Streamlit-Cloud-ready fallback: auto-start embedded FastAPI if API_BASE_URL is unset
+    # and local http://127.0.0.1:8000/health is unreachable.
+    if (
+        CONFIGURED_API_URL is None
+        and api_url == LOCAL_BACKEND_URL
+        and not _is_backend_healthy(api_url)
+    ):
+        _ensure_embedded_fastapi()
 
     health_data: dict[str, Any] | None = None
     try:
